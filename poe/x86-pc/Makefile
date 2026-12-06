@@ -92,7 +92,7 @@ $(ETBOOT_BIN): ssbl/etboot.asm
 $(CDBOOT_BIN): ssbl/cdboot.asm
 	$(ASM2BIN) $< -o $@ -dSYSTEM_NAME="\"OSLDR.SYS\""
 
-$(SSBL_BIN): ssbl/ssbl.asm
+$(SSBL_BIN): ssbl/ssbl.asm ssbl/*.inc
 	$(ASM2BIN) -I boot $< -o $@
 
 poe:

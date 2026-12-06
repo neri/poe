@@ -3,21 +3,15 @@
 
 pub mod ceef;
 
-use ceef::*;
-use compress::stk1::{Configuration, S7s, Stk1};
 use core::mem::transmute;
-use elf::{
-    elf32::{Header as ElfHeader, ProgramHeader as ElfPhdr},
-    *,
-};
-use std::{
-    env,
-    fs::File,
-    io::{Read, Write},
-    iter,
-    path::Path,
-    process,
-};
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::{env, iter, process};
+
+use ceef::*;
+use elf::elf32::{Header as ElfHeader, ProgramHeader as ElfPhdr};
+use elf::*;
 
 fn usage() {
     let mut args = env::args_os();
@@ -209,7 +203,9 @@ fn main() {
                 new_header.version, new_header.base, new_header.minalloc, new_header.entry,
             );
 
-            let compressed = Stk1::encode_with_test(&data, Configuration::default()).unwrap();
+            let opt = lzsa::Options::new(lzsa::Version::V2);
+            // bcj::BCJ::encode(&mut data, 0);
+            let compressed = lzsa::compress(&data, &opt).unwrap();
             println!(
                 "* compressed: {} <= {} ({:.2}%)",
                 compressed.len(),
@@ -217,15 +213,28 @@ fn main() {
                 compressed.len() as f64 / data.len() as f64 * 100.0
             );
 
+            // Verify compressed data
+            if compressed[0..3] != [0x7b, 0x9e, 0x20] {
+                panic!("Unexpected LZSA2 header");
+            }
+            let decompressed = &mut vec![0u8; data.len()];
+            lzsa::decompress(&compressed, decompressed.as_mut_slice()).unwrap();
+            if decompressed.as_slice() != data.as_slice() {
+                panic!("Decompressed data does not match original");
+            }
+
+            // Skip the first 3 bytes of the compressed data (LZSA2 header)
+            let compressed = &compressed[3..];
+
             let mut os = File::create(out_file).expect("Failed to create output file");
             os.write_all(&new_header.as_bytes()).unwrap();
 
             let mut mini_header = Vec::new();
-            S7s::write(&mut mini_header, data.len());
-            S7s::write(&mut mini_header, compressed.len());
+            mini_header.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            mini_header.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
 
             os.write_all(mini_header.as_slice()).unwrap();
-            os.write_all(compressed.as_slice()).unwrap();
+            os.write_all(&compressed).unwrap();
         }
     }
 }

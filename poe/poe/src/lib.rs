@@ -302,6 +302,21 @@ impl MainMenuItem {
     }
 }
 
+pub fn set_preferred_graphics_mode() {
+    if let Some(mode) = System::conctl().preferred_graphics_mode() {
+        let _ = System::conctl().set_graphics_mode(mode);
+    } else {
+        let _ = System::conctl().set_graphics_mode_from_list(&[
+            // PreferredGraphicsMode::new(1920, 1080, PixelFormat::BGRX8888),
+            // PreferredGraphicsMode::new(1280, 720, PixelFormat::BGRX8888),
+            // PreferredGraphicsMode::new(800, 600, PixelFormat::BGRX8888),
+            // PreferredGraphicsMode::new(800, 600, PixelFormat::Indexed8),
+            PreferredGraphicsMode::new(640, 480, PixelFormat::Indexed8),
+            PreferredGraphicsMode::new(320, 200, PixelFormat::Indexed8),
+        ]);
+    }
+}
+
 pub fn mode<'a>(mut args: impl Iterator<Item = &'a str>) {
     match args.next() {
         None => {}
@@ -314,18 +329,7 @@ pub fn mode<'a>(mut args: impl Iterator<Item = &'a str>) {
                 mode_info();
                 return;
             } else if arg.starts_with("g") || arg.starts_with("G") {
-                if let Some(mode) = System::conctl().preferred_graphics_mode() {
-                    let _ = System::conctl().set_graphics_mode(mode);
-                } else {
-                    let _ = System::conctl().set_graphics_mode_from_list(&[
-                        // PreferredGraphicsMode::new(1920, 1080, PixelFormat::BGRX8888),
-                        // PreferredGraphicsMode::new(1280, 720, PixelFormat::BGRX8888),
-                        // PreferredGraphicsMode::new(800, 600, PixelFormat::BGRX8888),
-                        // PreferredGraphicsMode::new(800, 600, PixelFormat::Indexed8),
-                        PreferredGraphicsMode::new(640, 480, PixelFormat::Indexed8),
-                        PreferredGraphicsMode::new(320, 200, PixelFormat::Indexed8),
-                    ]);
-                }
+                set_preferred_graphics_mode();
                 mode_info();
                 return;
             } else {
@@ -429,18 +433,7 @@ pub fn mode<'a>(mut args: impl Iterator<Item = &'a str>) {
                             }
                             MainMenuItem::GraphicsMode => {
                                 stdout.reset();
-                                if let Some(mode) = System::conctl().preferred_graphics_mode() {
-                                    let _ = System::conctl().set_graphics_mode(mode);
-                                } else {
-                                    let _ = System::conctl().set_graphics_mode_from_list(&[
-                                        // PreferredGraphicsMode::new(1920, 1080, PixelFormat::BGRX8888),
-                                        // PreferredGraphicsMode::new(1280, 720, PixelFormat::BGRX8888),
-                                        // PreferredGraphicsMode::new(800, 600, PixelFormat::BGRX8888),
-                                        // PreferredGraphicsMode::new(800, 600, PixelFormat::Indexed8),
-                                        PreferredGraphicsMode::new(640, 480, PixelFormat::Indexed8),
-                                        PreferredGraphicsMode::new(320, 200, PixelFormat::Indexed8),
-                                    ]);
-                                }
+                                set_preferred_graphics_mode();
                                 break;
                             }
                             MainMenuItem::Start => {

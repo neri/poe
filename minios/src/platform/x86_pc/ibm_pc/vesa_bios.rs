@@ -32,6 +32,7 @@ impl VesaBios {
 
     pub(super) unsafe fn init() {
         unsafe {
+            let mut vbe_supported = false;
             let buffer = LoMemoryManager::alloc_page();
 
             let mut regs = Vm86Context::default();
@@ -39,8 +40,12 @@ impl VesaBios {
             regs.set_vmes(buffer.sel());
             regs.edi.set_zero();
             INT10.call(&mut regs);
-            if regs.ax() != 0x004f {
-                // VESA BIOS not supported
+            if regs.ax() == 0x004f {
+                vbe_supported = true;
+            }
+
+            if !CgaText::is_vga() && !vbe_supported {
+                // No VGA and no VBE support, cannot proceed with graphics modes
                 return;
             }
 
@@ -55,36 +60,38 @@ impl VesaBios {
                 },
             });
 
-            for mode in 0x100..0x200 {
-                regs.eax = 0x4f01.into();
-                regs.ecx = mode.into();
-                regs.set_vmes(buffer.sel());
-                regs.edi.set_zero();
-                INT10.call(&mut regs);
-                if regs.ax() != 0x004f {
-                    continue;
-                }
-                let mode_info = buffer.map::<VbeModeInfo>().unwrap();
+            if vbe_supported {
+                for mode in 0x100..0x200 {
+                    regs.eax = 0x4f01.into();
+                    regs.ecx = mode.into();
+                    regs.set_vmes(buffer.sel());
+                    regs.edi.set_zero();
+                    INT10.call(&mut regs);
+                    if regs.ax() != 0x004f {
+                        continue;
+                    }
+                    let mode_info = buffer.map::<VbeModeInfo>().unwrap();
 
-                if mode_info.attributes & 0x99 != 0x99 {
-                    // not supported, not graphics, not linear framebuffer
-                    continue;
-                }
-                let pixel_format = match mode_info.pixel_format() {
-                    Some(v) => v,
-                    None => continue,
-                };
+                    if mode_info.attributes & 0x99 != 0x99 {
+                        // not supported, not graphics, not linear framebuffer
+                        continue;
+                    }
+                    let pixel_format = match mode_info.pixel_format() {
+                        Some(v) => v,
+                        None => continue,
+                    };
 
-                let mode = ModeInfoInner {
-                    bios_mode: mode as u16,
-                    info: ModeInfo {
-                        width: mode_info.width,
-                        height: mode_info.height,
-                        bytes_per_scanline: mode_info.bytes_per_scanline,
-                        pixel_format,
-                    },
-                };
-                modes.push(mode);
+                    let mode = ModeInfoInner {
+                        bios_mode: mode as u16,
+                        info: ModeInfo {
+                            width: mode_info.width,
+                            height: mode_info.height,
+                            bytes_per_scanline: mode_info.bytes_per_scanline,
+                            pixel_format,
+                        },
+                    };
+                    modes.push(mode);
+                }
             }
 
             let modes = modes.into_sorted_vec();
@@ -111,25 +118,39 @@ impl GraphicsOutputDevice for VesaBios {
             let bios_mode = *self.bios_modes.get(mode.0 as usize).ok_or(())?;
             let info = *self.modes.get(mode.0 as usize).ok_or(())?;
 
-            let buffer = LoMemoryManager::alloc_page();
             let mut regs = Vm86Context::default();
-            regs.eax = 0x4f01.into();
-            regs.ecx = bios_mode.into();
-            regs.set_vmes(buffer.sel());
-            regs.edi.set_zero();
-            INT10.call(&mut regs);
-            if regs.ax() != 0x004f {
-                return Err(());
-            }
-            let vbe_mode_info = buffer.map::<VbeModeInfo>().unwrap();
-            let fb = vbe_mode_info.phys_base_ptr as usize;
-            let fb_size = info.bytes_per_scanline as usize * info.height as usize;
+            let fb: usize;
+            let fb_size: usize;
+            if bios_mode < 0x100 {
+                regs.eax = bios_mode.into();
+                INT10.call(&mut regs);
+                regs.eax = 0x0f00.into();
+                INT10.call(&mut regs);
+                if regs.al() != bios_mode as u8 {
+                    return Err(());
+                }
+                fb = 0x000a_0000;
+                fb_size = info.bytes_per_scanline as usize * info.height as usize;
+            } else {
+                let buffer = LoMemoryManager::alloc_page();
+                regs.eax = 0x4f01.into();
+                regs.ecx = bios_mode.into();
+                regs.set_vmes(buffer.sel());
+                regs.edi.set_zero();
+                INT10.call(&mut regs);
+                if regs.ax() != 0x004f {
+                    return Err(());
+                }
+                let vbe_mode_info = buffer.map::<VbeModeInfo>().unwrap();
+                fb = vbe_mode_info.phys_base_ptr as usize;
+                fb_size = info.bytes_per_scanline as usize * info.height as usize;
 
-            regs.eax = 0x4f02.into();
-            regs.ebx = (0x4000 | bios_mode as u32).into();
-            INT10.call(&mut regs);
-            if regs.ax() != 0x004f {
-                return Err(());
+                regs.eax = 0x4f02.into();
+                regs.ebx = (0x4000 | bios_mode as u32).into();
+                INT10.call(&mut regs);
+                if regs.ax() != 0x004f {
+                    return Err(());
+                }
             }
 
             if info.pixel_format.is_indexed_color() {

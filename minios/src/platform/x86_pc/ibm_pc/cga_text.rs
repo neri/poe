@@ -72,14 +72,18 @@ impl CgaText {
         }
     }
 
+    /// Returns `true` if the current text mode is running on VGA hardware, `false` otherwise.
+    #[inline]
+    pub fn is_vga() -> bool {
+        unsafe { (&*(&*(&raw mut CGA_TEXT)).get()).is_vga }
+    }
+
     /// Adjust CGA text mode settings for better compatibility with VGA hardware
     fn adjust_mode(&self) {
         if self.is_vga {
             unsafe {
-                // line graphics enable, blinking disable
-                AttributeController::Mode.write(0b0000_0101);
-                // Select 9-dot font
-                Sequencer::ClockingMode.write(0b0000_0001);
+                // alphanumeric mode, line graphics enable, blinking disable
+                AttributeController::Mode.write(0b0000_0100);
             }
         }
     }
@@ -241,9 +245,9 @@ impl core::fmt::Write for CgaText {
 impl SimpleTextOutput for CgaText {
     fn reset(&mut self) {
         if self.is_vga {
-            // turn off blinking
+            // alphanumeric mode, line graphics enable, blinking disable
             unsafe {
-                AttributeController::Mode.write(0x00);
+                AttributeController::Mode.write(0b0000_0100);
             }
         }
         self.set_attribute(0);

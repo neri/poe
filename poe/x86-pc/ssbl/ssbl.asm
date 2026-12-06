@@ -32,7 +32,7 @@
 
 %define KERNEL_CS           0x08
 %define KERNEL_DS           0x10
-%define STACK_SIZE          0x1000
+%define STACK_SIZE          0x10000
 
 %define CEEF_MAGIC_V1       0x0001ceef
 %define CEEF_SKIP_DATA      16
@@ -437,7 +437,10 @@ _next32:
 
     lea esi, [ebp + CEEF_SKIP_DATA]
     mov edi, [ebp + CEEF_BASE]
-    call _tek1_decode
+    push ebp
+    call unlzsa2
+    pop ebp
+    jc forever
 
     push byte 0
     popfd
@@ -447,78 +450,7 @@ _next32:
     call [ebp + CEEF_ENTRY]
     ud2
 
-
-getnum_s7s:
-    xor eax, eax
-.l00:
-    shl eax, 8
-    lodsb
-    shr eax, 1
-    jnc .l00
-    ret
-
-
-_tek1_decode:
-    push ebp
-
-    call getnum_s7s
-    xchg eax, ebp
-    call getnum_s7s
-
-    add ebp, edi
-.loop:
-    lodsb
-    movzx ebx, al
-    and eax, byte 0x0f
-    jnz short .skiplong_by0
-    call getnum_s7s
-.skiplong_by0:
-    xchg eax, ecx
-    shr ebx, 4
-    jnz short .skiplong_lz0
-    call getnum_s7s
-    xchg eax, ebx
-.skiplong_lz0:
-    rep movsb
-.loop_lz:
-    cmp edi, ebp
-    jae short .fin
-
-    lodsb
-    movzx ecx, al
-    and eax, byte 0x0f
-    shr eax, 1
-    jc short .l022
-.l021:
-    shl eax, 8
-    lodsb
-    shr eax, 1
-    jnc .l021
-.l022:
-    xchg eax, edx
-    shr ecx, 4
-    jnz short .skiplong_cp0
-    call getnum_s7s
-    xchg eax, ecx
-.skiplong_cp0:
-    not edx
-    inc ecx
-
-.l023:
-    mov al, [edi + edx]
-    stosb
-    loop .l023
-
-    dec ebx
-    jnz short .loop_lz
-    cmp edi, ebp
-    jnae short .loop
-
-.fin:
-    xor eax, eax
-    pop ebp
-    ret
-
+%include "ssbl/unlzsa2.inc"
 
 a20_err_mes:
     db "A20 LINE ERROR", 0
@@ -528,6 +460,15 @@ no_mem_mes:
 
 bad_magc_mes:
     db "BROKEN SYSTEM", 0
+
+    ;; --------
+    alignb 4
+unl_sp          dd 0
+unl_in_end      dd 0
+unl_out_start   dd 0
+unl_out_limit   dd 0
+unl_nibble      db 0
+    ;; --------
 
     ;; Temporarily GDT
     alignb 8
