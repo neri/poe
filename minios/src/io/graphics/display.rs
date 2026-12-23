@@ -25,6 +25,7 @@ impl FbDisplay8 {
     pub unsafe fn from_graphics(current: &super::CurrentMode) -> Option<Self> {
         match current.info.pixel_format {
             PixelFormat::Indexed8 => unsafe { Fb8::from_graphics(current).map(Self::new) },
+            PixelFormat::RGB565 => unsafe { Fb16::from_graphics(current).map(Self::new) },
             PixelFormat::BGRX8888 => unsafe { Fb32::from_graphics(current).map(Self::new) },
             _ => None,
         }
@@ -32,7 +33,10 @@ impl FbDisplay8 {
 
     #[inline]
     pub fn is_supported_pixel_format(format: PixelFormat) -> bool {
-        matches!(format, PixelFormat::Indexed8 | PixelFormat::BGRX8888)
+        matches!(
+            format,
+            PixelFormat::Indexed8 | PixelFormat::RGB565 | PixelFormat::BGRX8888
+        )
     }
 
     #[inline]
@@ -661,6 +665,62 @@ impl<const WIDTH: usize> FrameBuffer for Fb8Fixed<WIDTH> {
     }
 }
 
+struct Fb16 {
+    fb: *mut u16,
+    stride: usize,
+    dims: Size,
+}
+
+impl Fb16 {
+    /// # Safety
+    ///
+    /// This function is unsafe because it dereferences a raw pointer.
+    #[inline]
+    unsafe fn from_graphics(current: &super::CurrentMode) -> Option<Box<dyn FrameBuffer>> {
+        if current.info.pixel_format == PixelFormat::RGB565 {
+            Some(Box::new(Self {
+                fb: current.fb.as_usize() as *mut u16,
+                dims: Size::new(current.info.width as u32, current.info.height as u32),
+                stride: current.info.pixels_per_scanline()? as usize,
+            }))
+        } else {
+            None
+        }
+    }
+}
+
+impl FrameBuffer for Fb16 {
+    fn dims(&self) -> Size {
+        self.dims
+    }
+
+    #[inline]
+    fn draw_pixel(&mut self, point: Point, color: IndexedColor) {
+        let x = point.x as usize;
+        let y = point.y as usize;
+        if x >= self.dims.width as usize || y >= self.dims.height as usize {
+            return;
+        }
+        let pos = y * self.stride + x;
+        let color = IndexedColor::COLOR_PALETTE16[color.0 as usize];
+        unsafe {
+            self.fb.add(pos).write_volatile(color);
+        }
+    }
+
+    unsafe fn fill_fast(&mut self, origin: Point, length: u32, color: IndexedColor) {
+        let color = IndexedColor::COLOR_PALETTE16[color.0 as usize];
+        unsafe {
+            let slice = core::slice::from_raw_parts_mut(
+                self.fb
+                    .add(origin.y as usize * self.stride + origin.x as usize),
+                length as usize,
+            );
+            slice.fill(color);
+        }
+    }
+}
+
 struct Fb32 {
     fb: *mut u32,
     stride: usize,
@@ -747,5 +807,46 @@ impl FrameBuffer for Fb32 {
             );
             slice.fill(color);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::graphics::{CurrentMode, ModeInfo};
+
+    #[test]
+    fn rgb565_console_writes_native_pixels() {
+        let mut pixels = [0u16; 6];
+        let mode = CurrentMode {
+            info: ModeInfo {
+                width: 3,
+                height: 2,
+                bytes_per_scanline: 6,
+                pixel_format: PixelFormat::RGB565,
+            },
+            fb: PhysicalAddress::from_usize(pixels.as_mut_ptr() as usize),
+            fb_size: size_of_val(&pixels),
+            ..CurrentMode::empty()
+        };
+        assert!(FbDisplay8::is_supported_pixel_format(PixelFormat::RGB565));
+        assert_eq!(mode.info.pixels_per_scanline(), Some(3));
+        let odd_stride = ModeInfo {
+            bytes_per_scanline: 7,
+            ..mode.info
+        };
+        assert_eq!(odd_stride.pixels_per_scanline(), None);
+        let mut display = unsafe { FbDisplay8::from_graphics(&mode) }.unwrap();
+        display.clear(IndexedColor::LIGHT_BLUE).unwrap();
+        display.draw_glyph(
+            Point::new(1, 1),
+            SimpleGlyph {
+                data: &[0x80],
+                dims: (2, 1),
+            },
+            IndexedColor::LIGHT_RED,
+            IndexedColor::LIGHT_GREEN,
+        );
+        assert_eq!(pixels, [0x001f, 0x001f, 0x001f, 0x001f, 0xf800, 0x07e0]);
     }
 }

@@ -5,7 +5,8 @@ use super::Device;
 use super::dma::Dma;
 use super::queue::Buffer;
 use crate::io::graphics::{
-    CurrentMode, GraphicsOutputDevice, ModeIndex, ModeInfo, PixelFormat, PreferredGraphicsMode,
+    CurrentMode, FramebufferSync, GraphicsOutputDevice, ModeIndex, ModeInfo, PixelFormat,
+    PreferredGraphicsMode,
 };
 use crate::mem::MemoryManager;
 use crate::{PhysicalAddress, System};
@@ -307,7 +308,7 @@ impl GraphicsOutputDevice for VirtioGpu {
             self.cleanup();
         }
     }
-    fn framebuffer_sync(&self) -> Option<fn(usize, usize)> {
+    fn framebuffer_sync(&self) -> Option<FramebufferSync> {
         Some(framebuffer_sync)
     }
 }

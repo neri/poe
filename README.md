@@ -24,7 +24,7 @@
   * UEFI (x86-64)
 * arm64
   * virt machine
-  * Raspberry Pi 3 & 4
+  * Raspberry Pi 3 & 4, Cardputer Zero
   * RK3399 Chromebook (ASUS Chromebook Flip C101PA)
 
 * **NOTE**: It may not work or may need to be adjusted as it has not been fully verified on actual hardware.
@@ -60,18 +60,19 @@
 
 ### Arm64
 
-| Feature           |      virt      |  RPi 3/4  | Chromebook bob |
-| ----------------- | :------------: | :-------: | :------------: |
-| Boot              |       ✅        |     ✅     |       ✅        |
-| Serial console    |    ✅ PL011     |  ✅ PL011  |       ❌        |
-| Graphical console |  ✅ VirtIO GPU  | ✅ mailbox | ✅ coreboot FB  |
-| Keyboard          |     ✅ USB      |   ✅ USB   | ✅ ChromeOS EC  |
-| Timer             |       ✅        |     ✅     |       ✅        |
-| Panic handler     |       ✅        |     ✅     |       ✅        |
-| Block device      | ✅ USB / VirtIO | ✅ USB / SD |       ❌        |
+| Feature           |      virt      |  RPi 3/4  |   Cardputer Zero  | Chromebook bob |
+| ----------------- | :------------: | :-------: | :---------------: | :------------: |
+| Boot              |       ✅        |     ✅     |        ✅         |       ✅        |
+| Serial console    |    ✅ PL011     |  ✅ PL011  |     ✅ PL011*     |       ❌        |
+| Graphical console |  ✅ VirtIO GPU  | ✅ mailbox |  ✅ Built-in LCD  | ✅ coreboot FB  |
+| Keyboard          |     ✅ USB      |   ✅ USB   | ✅ Built-in / USB | ✅ ChromeOS EC  |
+| Timer             |       ✅        |     ✅     |        ✅         |       ✅        |
+| Panic handler     |       ✅        |     ✅     |        ✅         |       ✅        |
+| Block device      | ✅ USB / VirtIO | ✅ USB / SD |    ✅ USB / SD    |       ❌        |
 
 * RV32 virt runs on minisbi, the bundled SBI implementation.
 * The PC/AT 16550 serial console is implemented but disabled in the default build.
+* On Cardputer Zero, the serial console requires Grove to be set to UART with 5V power enabled before MiniOS starts.
 * USB mass storage is read-only; VirtIO block devices and SD cards support reads and writes.
 * SD block I/O has been verified on Raspberry Pi 3/4, VisionFive 2, and Milk-V Duo 64M/256M. Raspberry Pi 3/4 also pass QEMU SDSC/SDHC tests.
 * Raspberry Pi 5 is not supported.

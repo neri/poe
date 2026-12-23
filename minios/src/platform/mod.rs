@@ -19,6 +19,16 @@ pub mod arm64dt;
 #[cfg(feature = "arm64dt")]
 pub use arm64dt as current;
 
+// Exercise the CardputerZero keymap in host tests without the ARM drivers.
+#[cfg(all(test, not(feature = "arm64dt")))]
+#[path = "arm64dt/rpi/cardputer/keymap.rs"]
+#[allow(dead_code)]
+mod cardputer_keymap;
+
+#[cfg(all(test, not(feature = "arm64dt")))]
+#[path = "arm64dt/rpi/cardputer/lcd/scroll.rs"]
+mod cardputer_scroll;
+
 #[cfg(feature = "uefi")]
 pub mod uefi;
 #[cfg(feature = "uefi")]

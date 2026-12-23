@@ -13,7 +13,8 @@ use fdt::{DeviceTree, Node, NodeName, PHandle, PropName};
 
 use super::super::timer::PlatformTimer;
 use crate::io::graphics::{
-    CurrentMode, GraphicsOutputDevice, ModeIndex, ModeInfo, PixelFormat, PreferredGraphicsMode,
+    CurrentMode, FramebufferSync, GraphicsOutputDevice, ModeIndex, ModeInfo, PixelFormat,
+    PreferredGraphicsMode,
 };
 use crate::mem::{AllocRequest, MemoryManager, MemoryType, PhysRange};
 use crate::{PhysicalAddress, System, println};
@@ -587,7 +588,7 @@ impl GraphicsOutputDevice for JH7110Graphics {
         }
     }
 
-    fn framebuffer_sync(&self) -> Option<fn(usize, usize)> {
+    fn framebuffer_sync(&self) -> Option<FramebufferSync> {
         Some(ccache_flush_range)
     }
 }

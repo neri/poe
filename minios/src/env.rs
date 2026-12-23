@@ -879,6 +879,7 @@ impl ConsoleController {
                 current_mode.info.height as u32,
             );
             let mut fbcon = FbCon::new(display, font);
+            fbcon.set_framebuffer_scroll(graphics.framebuffer_scroll());
             if let Some(sync) = graphics.framebuffer_sync() {
                 fbcon.set_framebuffer_sync(
                     sync,

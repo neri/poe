@@ -10,6 +10,13 @@ clean:
 	(cd poe/x64-uefi && make clean)
 	(cd poe/x86-pc && make clean)
 
+all:
+	(cd poe/arm64-virt && make install)
+	(cd poe/rv32-virt && make install)
+	(cd poe/rv64-virt && make install)
+	(cd poe/x64-uefi && make install)
+	(cd poe/x86-pc && make install)
+
 update: clean
 	-rm -rf minios/Cargo.lock lib/Cargo.lock lib/target tools/target tools/Cargo.lock
 	(cd poe/arm64-virt && make update)

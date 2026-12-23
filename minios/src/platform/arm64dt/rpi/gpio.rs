@@ -2,6 +2,7 @@ use crate::mem::mmio::*;
 use crate::*;
 
 #[allow(dead_code)]
+#[repr(u8)]
 #[derive(Debug, Clone, Copy)]
 pub enum Gpio {
     Pin00 = 0,
@@ -78,6 +79,17 @@ impl Gpio {
     pub const UART0_TXD: Self = Self::Pin14;
     pub const UART0_RXD: Self = Self::Pin15;
 
+    /// The pin with the BCM GPIO number (e.g. from a `*-gpios` property of the device tree)
+    #[inline]
+    pub fn from_number(number: u32) -> Option<Self> {
+        if number <= Self::Pin57 as u32 {
+            // SAFETY: `Gpio` is `repr(u8)` and has every number in 0..=57
+            Some(unsafe { core::mem::transmute::<u8, Self>(number as u8) })
+        } else {
+            None
+        }
+    }
+
     #[inline]
     pub fn init(&self, pull: Pull, function: Function) {
         self.pull(pull);
@@ -102,6 +114,20 @@ impl Gpio {
     #[inline]
     pub fn function(&self, function: Function) {
         GpioRegs::function(*self, function);
+    }
+
+    /// The current function of the pin
+    #[inline]
+    pub fn current_function(&self) -> Function {
+        GpioRegs::current_function(*self)
+    }
+
+    /// Drives the pin without a glitch: the level first, then the direction.
+    /// The pull is left alone.
+    #[inline]
+    pub fn drive_output(&self, val: bool) {
+        self.set_output(val);
+        self.function(Function::OUTPUT);
     }
 
     #[inline]
@@ -151,6 +177,22 @@ pub enum Function {
     ALT3 = 7,
     ALT4 = 3,
     ALT5 = 2,
+}
+
+impl Function {
+    #[inline]
+    const fn from_raw(raw: u32) -> Self {
+        match raw & 7 {
+            0 => Self::INPUT,
+            1 => Self::OUTPUT,
+            4 => Self::ALT0,
+            5 => Self::ALT1,
+            6 => Self::ALT2,
+            7 => Self::ALT3,
+            3 => Self::ALT4,
+            _ => Self::ALT5,
+        }
+    }
 }
 
 #[allow(dead_code)]
@@ -232,12 +274,22 @@ impl GpioRegs {
 
     #[inline]
     fn set(pin: Gpio) {
-        unsafe { Self::GPSET0._gpio_call(pin, 1, 1) }
+        Self::GPSET0.write_pin(pin);
     }
 
     #[inline]
     fn clear(pin: Gpio) {
-        unsafe { Self::GPCLR0._gpio_call(pin, 1, 1) }
+        Self::GPCLR0.write_pin(pin);
+    }
+
+    /// GPSET and GPCLR are write-only. A zero leaves the corresponding pin alone.
+    #[inline]
+    fn write_pin(self, pin: Gpio) {
+        let pin = pin as usize;
+        unsafe {
+            let reg = Mmio32Reg(self.base_addr() + (pin / 32) * 4);
+            reg.write(1 << (pin % 32));
+        }
     }
 
     #[inline]
@@ -248,6 +300,15 @@ impl GpioRegs {
     #[inline]
     fn function(pin: Gpio, function: Function) {
         unsafe { Self::GPFSEL0._gpio_call(pin, function as u32, 3) }
+    }
+
+    #[inline]
+    fn current_function(pin: Gpio) -> Function {
+        let pin_number = pin as usize;
+        unsafe {
+            let reg = Mmio32Reg(Self::GPFSEL0.base_addr() + (pin_number / 10) * 4);
+            Function::from_raw(reg.read() >> ((pin_number % 10) * 3))
+        }
     }
 
     unsafe fn _gpio_call(&self, pin: Gpio, value: u32, field_size: usize) {

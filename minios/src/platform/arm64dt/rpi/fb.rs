@@ -148,6 +148,8 @@ impl Fb {
                     Err(_) => Err(()),
                 }
             }
+            // TODO: Not supported
+            PixelFormat::RGB565 => Err(()),
         }
     }
 

@@ -2,6 +2,10 @@
 description = "Run the application"
 run = "cd poe/rv64-virt; make install run"
 
+[tasks.build-all]
+description = "Build all possible targets (slow)"
+run = "make all"
+
 [tasks.clean]
 confirm = "Are you sure?"
 description = "Clean the build artifacts"

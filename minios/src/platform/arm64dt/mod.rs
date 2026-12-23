@@ -5,7 +5,9 @@
 //!
 //! - QEMU virt machine
 //! - Raspberry Pi 3 / 4 (`rpi`: peripheral base, UART0 pins and clock, mailbox framebuffer,
-//!   local interrupt controller of Raspberry Pi 3, reset through the watchdog)
+//!   local interrupt controller of Raspberry Pi 3, reset through the watchdog),
+//!   including M5Stack CardputerZero (CM0; the built-in LCD
+//!   in place of HDMI, the built-in keyboard together with UART and USB)
 //! - Chromebooks (`cros`: coreboot table, VPD, ChromeOS EC) with RK3399 (`rk3399`: SPI, VOP)
 //!
 //! Requirements: GICv2, GICv3 or the local interrupt controller of Raspberry Pi 3, Generic Timer.
@@ -148,6 +150,13 @@ impl Platform for CurrentPlatform {
                         println!("SD disabled: {:?}", reason);
                     }
                 }
+                // Before USB, which adds USB keyboards on top of the built-in one
+                let cardputer = if rpi::is_detected() {
+                    rpi::init_cardputer(dt)
+                } else {
+                    rpi::cardputer::Devices::default()
+                };
+
                 #[cfg(feature = "usb")]
                 if rpi::current_machine_type() == rpi::MachineType::RaspberryPi3 {
                     if let Err(reason) = rpi::usb::init(dt) {
@@ -177,7 +186,10 @@ impl Platform for CurrentPlatform {
                     cros::install_keyboard(dt, ec);
                 }
 
-                GRAPHICS_AVAILABLE = if rpi::is_detected() {
+                GRAPHICS_AVAILABLE = if cardputer.board {
+                    // The built-in LCD only, not HDMI. Without the LCD, the console stays on UART.
+                    cardputer.lcd
+                } else if rpi::is_detected() {
                     rpi::init_graphics();
                     true
                 } else {

@@ -6,6 +6,15 @@ pub mod fbcon;
 
 use crate::PhysicalAddress;
 
+/// Move the top-left width x height rectangle up by lines (all in pixels).
+/// The console clears the exposed rows. Preserve pending CPU writes and
+/// publish moved pixels immediately or on the next framebuffer_sync.
+/// Like framebuffer_sync, this must not reenter the console.
+pub type FramebufferScroll = fn(width: usize, height: usize, lines: usize);
+
+/// Synchronize a physical framebuffer range given its address and length in bytes.
+pub type FramebufferSync = fn(address: usize, length: usize);
+
 /// Graphics output device trait
 pub trait GraphicsOutputDevice {
     /// Returns the list of supported video modes.
@@ -28,13 +37,17 @@ pub trait GraphicsOutputDevice {
     /// This function is used to switch to the text mode.
     fn detach(&mut self);
 
-    /// Make CPU writes in this physical framebuffer range visible on the scanout.
-    /// A device may also submit display update commands here. The callback must
-    /// not reenter the graphics console or poll system services.
-    fn framebuffer_sync(&self) -> Option<fn(usize, usize)> {
+    /// Opt in only for modes with efficient scrolling.
+    fn framebuffer_scroll(&self) -> Option<FramebufferScroll> {
         None
     }
 
+    /// Make CPU writes in this physical framebuffer range visible on the scanout.
+    /// A device may also submit display update commands here. The callback must
+    /// not reenter the graphics console or poll system services.
+    fn framebuffer_sync(&self) -> Option<FramebufferSync> {
+        None
+    }
 }
 
 /// Video mode index type.
@@ -89,7 +102,7 @@ impl ModeInfo {
     /// Checks if the mode is compatible with UEFI GOP.
     #[inline]
     pub const fn is_uefi_gop_compatible(&self) -> bool {
-        matches!(self.pixel_format, PixelFormat::BGRX8888) && self.pixels_per_scanline().is_some()
+        self.pixel_format.is_uefi_gop_compatible() && self.pixels_per_scanline().is_some()
     }
 
     /// Checks if the mode is compatible with HRB boot protocol.
@@ -106,6 +119,10 @@ impl ModeInfo {
         match self.pixel_format {
             PixelFormat::Indexed8 => Some(self.bytes_per_scanline),
 
+            PixelFormat::RGB565 if self.bytes_per_scanline & 1 == 0 => {
+                Some(self.bytes_per_scanline / 2)
+            }
+
             PixelFormat::BGRX8888 | PixelFormat::RGBX8888 => {
                 if (self.bytes_per_scanline & 3) == 0 {
                     Some(self.bytes_per_scanline / 4)
@@ -121,16 +138,18 @@ impl ModeInfo {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PixelFormat {
     /// 8bit Indexed Color
     Indexed8 = 1,
+    /// 16bit Color, RGB565 in little endian.
+    RGB565 = 2,
     /// 32bit Color, ARGB or xRGB in little endian.
     /// It is commonly used in UEFI GOP and VESA VBE.
-    BGRX8888 = 2,
+    BGRX8888 = 3,
     /// 32bit Color, RGBA or RGBx in big endian.
     /// It is commonly used in HTML canvas and general image processing.
-    RGBX8888 = 3,
+    RGBX8888 = 4,
 }
 
 impl PixelFormat {
@@ -148,6 +167,7 @@ impl PixelFormat {
     pub const fn bits_per_pixel(&self) -> usize {
         match self {
             PixelFormat::Indexed8 => 8,
+            PixelFormat::RGB565 => 16,
             PixelFormat::BGRX8888 | PixelFormat::RGBX8888 => 32,
         }
     }
@@ -157,11 +177,12 @@ impl PixelFormat {
     pub const fn bytes_per_pixel(&self) -> usize {
         match self {
             PixelFormat::Indexed8 => 1,
+            PixelFormat::RGB565 => 2,
             PixelFormat::BGRX8888 | PixelFormat::RGBX8888 => 4,
         }
     }
 
-    /// Checks if the pixel format is compatible with UEFI GOP.
+    /// Checks if the pixel format is useful with UEFI GOP.
     #[inline]
     pub const fn is_uefi_gop_compatible(&self) -> bool {
         matches!(self, PixelFormat::BGRX8888)

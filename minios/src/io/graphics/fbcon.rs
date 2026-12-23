@@ -6,6 +6,7 @@ use simple_font::SimpleFont;
 
 use super::color::IndexedColor;
 use super::display::FbDisplay8;
+use super::{FramebufferScroll, FramebufferSync};
 use crate::*;
 
 /// Framebuffer Console Output Driver
@@ -17,7 +18,8 @@ pub struct FbCon {
     font_height: usize,
     fg_color: IndexedColor,
     bg_color: IndexedColor,
-    framebuffer_sync: Option<(fn(usize, usize), usize, usize)>,
+    framebuffer_scroll: Option<FramebufferScroll>,
+    framebuffer_sync: Option<(FramebufferSync, usize, usize)>,
     /// Scanlines `start..end` written since the last framebuffer sync.
     dirty_lines: Option<(usize, usize)>,
 }
@@ -40,12 +42,17 @@ impl FbCon {
             font_height,
             fg_color: IndexedColor::BLACK,
             bg_color: IndexedColor::BLACK,
+            framebuffer_scroll: None,
             framebuffer_sync: None,
             dirty_lines: None,
         }
     }
 
-    pub fn set_framebuffer_sync(&mut self, sync: fn(usize, usize), address: usize, stride: usize) {
+    pub fn set_framebuffer_scroll(&mut self, scroll: Option<FramebufferScroll>) {
+        self.framebuffer_scroll = scroll;
+    }
+
+    pub fn set_framebuffer_sync(&mut self, sync: FramebufferSync, address: usize, stride: usize) {
         self.framebuffer_sync = Some((sync, address, stride));
     }
 
@@ -78,10 +85,7 @@ impl FbCon {
         self.fb
             .fill_solid(
                 &Rectangle::new(
-                    Point::new(
-                        (col as usize * self.font_width) as i32,
-                        y as i32,
-                    ),
+                    Point::new((col as usize * self.font_width) as i32, y as i32),
                     Size::new(self.font_width as u32, 1),
                 ),
                 if state { self.fg_color } else { self.bg_color },
@@ -105,7 +109,23 @@ impl FbCon {
         }
 
         while row >= self.mode.rows {
-            // TODO: No plans to implement scrolling functionality at this time.
+            if let Some(scroll) = self.framebuffer_scroll {
+                let width = self.mode.columns as usize * self.font_width;
+                let height = self.mode.rows as usize * self.font_height;
+                scroll(width, height, self.font_height);
+
+                let y = height - self.font_height;
+                self.fb
+                    .fill_solid(
+                        &Rectangle::new(
+                            Point::new(0, y as i32),
+                            Size::new(width as u32, self.font_height as u32),
+                        ),
+                        self.bg_color,
+                    )
+                    .unwrap();
+                self.mark_dirty(y, self.font_height);
+            }
             row -= 1;
         }
 
@@ -258,5 +278,57 @@ impl SimpleTextOutput for FbCon {
 
     fn current_mode(&mut self) -> SimpleTextOutputMode {
         self.mode.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::fmt::Write;
+    use core::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::io::graphics::{CurrentMode, ModeInfo, PixelFormat};
+
+    #[test]
+    fn scroll_is_opt_in_for_newline_and_wrap() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let mut pixels = [0xffffu16; 14 * 18];
+        let mode = CurrentMode {
+            info: ModeInfo {
+                width: 14,
+                height: 18,
+                bytes_per_scanline: 28,
+                pixel_format: PixelFormat::RGB565,
+            },
+            fb: PhysicalAddress::from_usize(pixels.as_mut_ptr() as usize),
+            fb_size: size_of_val(&pixels),
+            ..CurrentMode::empty()
+        };
+        let display = unsafe { FbDisplay8::from_graphics(&mode) }.unwrap();
+        let mut con = FbCon::new(display, crate::io::fonts::preferred_font_for(14, 18));
+        con.mode.set_cursor_visible(false);
+        con.write_str("\n\n").unwrap();
+        assert_eq!(con.mode.cursor_row, 1);
+        assert!(pixels.iter().all(|&p| p == 0xffff));
+
+        con.set_framebuffer_scroll(Some(|w, h, lines| {
+            assert_eq!((w, h, lines), (12, 16, 8));
+            CALLS.fetch_add(1, Ordering::Relaxed);
+        }));
+        con.set_attribute(0x47);
+        con.write_str("\n   ").unwrap();
+        assert_eq!(CALLS.load(Ordering::Relaxed), 2);
+        assert_eq!((con.mode.cursor_column, con.mode.cursor_row), (1, 1));
+        for (i, &pixel) in pixels.iter().enumerate() {
+            let cleared = (8..16).contains(&(i / 14)) && i % 14 < 12;
+            assert_eq!(
+                pixel,
+                if cleared {
+                    IndexedColor::COLOR_PALETTE16[4]
+                } else {
+                    0xffff
+                }
+            );
+        }
     }
 }

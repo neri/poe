@@ -1,8 +1,9 @@
 //! Raspberry Pi 3 / 4 (BCM2837 / BCM2711)
 //!
 //! Raspberry Pi specific parts: the peripheral base address, the pins and the clock of UART0
-//! (PL011, driven by the common driver), the framebuffer through the VideoCore mailbox,
-//! the local interrupt controller of Raspberry Pi 3, and the reset through the watchdog.
+//! (PL011, driven by the common driver), M5Stack CardputerZero (CM0: the built-in LCD
+//! and keyboard), the framebuffer through the VideoCore mailbox, the local interrupt controller
+//! of Raspberry Pi 3, and the reset through the watchdog.
 
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
@@ -15,8 +16,10 @@ use pm::Pm;
 use super::dt;
 
 pub mod armctrl;
+pub mod cardputer;
 pub mod fb;
 pub mod gpio;
+pub mod i2c;
 pub mod local_intc;
 pub mod mbox;
 #[cfg(feature = "usb")]
@@ -24,6 +27,7 @@ pub mod pcie;
 pub mod pm;
 #[cfg(feature = "sd")]
 pub mod sd;
+pub mod spi;
 pub mod uart1;
 #[cfg(feature = "usb")]
 pub mod usb;
@@ -84,6 +88,16 @@ pub unsafe fn init_uart0() -> Option<(u32, u32)> {
         .ok()?;
     mbox.call().ok()?;
     Some((UART0_CLOCK, UART0_BAUD_RATE))
+}
+
+/// Sets up the LCD and the keyboard of M5Stack CardputerZero. Nothing is done on other boards.
+///
+/// Call this before USB, so that USB keyboards are added on top of the built-in one.
+pub unsafe fn init_cardputer(dt: &fdt::DeviceTree) -> cardputer::Devices {
+    if current_machine_type() != MachineType::RaspberryPi3 {
+        return cardputer::Devices::default();
+    }
+    unsafe { cardputer::init_devices(dt) }
 }
 
 /// Resets the system with the watchdog. Returns if the machine is not a supported Raspberry Pi.

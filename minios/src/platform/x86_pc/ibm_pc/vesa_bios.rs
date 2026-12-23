@@ -220,28 +220,29 @@ impl VbeModeInfo {
     #[inline]
     pub fn pixel_format(&self) -> Option<PixelFormat> {
         match (self.bits_per_pixel, self.memory_model) {
-            (8, 0x04) => return Some(PixelFormat::Indexed8),
+            (8, 0x04) => Some(PixelFormat::Indexed8),
             // (15, 0x06) => {}
             // (16, 0x06) => {}
             // (24, 0x06) => {}
-            (32, 0x06) => {}
+            (32, 0x06) => {
+                // determine pixel format by mask
+                let magic = u64::from_le_bytes([
+                    self.red_mask_size,
+                    self.red_field_position,
+                    self.green_mask_size,
+                    self.green_field_position,
+                    self.blue_mask_size,
+                    self.blue_field_position,
+                    self.reserved_mask_size,
+                    self.reserved_field_position,
+                ]);
+                match magic {
+                    0x1808_0008_0808_1008 => Some(PixelFormat::BGRX8888),
+                    0x1808_1008_0808_0008 => Some(PixelFormat::RGBX8888),
+                    _ => None,
+                }
+            }
             // other modes are not supported
-            _ => return None,
-        }
-        // determine pixel format by mask
-        let magic = u64::from_le_bytes([
-            self.red_mask_size,
-            self.red_field_position,
-            self.green_mask_size,
-            self.green_field_position,
-            self.blue_mask_size,
-            self.blue_field_position,
-            self.reserved_mask_size,
-            self.reserved_field_position,
-        ]);
-        match magic {
-            0x1808_0008_0808_1008 => Some(PixelFormat::BGRX8888),
-            0x1808_1008_0808_0008 => Some(PixelFormat::RGBX8888),
             _ => None,
         }
     }
@@ -271,7 +272,7 @@ impl Ord for ModeInfoInner {
             core::cmp::Ordering::Equal => {}
             ord => return ord,
         }
-        match (self.info.pixel_format as u32).cmp(&(other.info.pixel_format as u32)) {
+        match self.info.pixel_format.cmp(&other.info.pixel_format) {
             core::cmp::Ordering::Equal => {}
             ord => return ord,
         }

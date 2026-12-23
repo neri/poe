@@ -292,6 +292,7 @@ unsafe impl Mmio32 for Regs {
 pub enum RawTag {
     End = 0,
 
+    GetBoardRevision = 0x00010002,
     GetSerial = 0x00010004,
 
     SetPower = 0x00028001,
@@ -299,6 +300,7 @@ pub enum RawTag {
     GetClockState = 0x00030001,
     SetClockState = 0x00038001,
     GetClockRate = 0x00030002,
+    GetMaxClockRate = 0x00030004,
     SetClockRate = 0x00038002,
     GetEdid = 0x00030020,
     /// Asks the VideoCore to load the VL805's firmware after a PCIe reset.
@@ -350,8 +352,10 @@ pub enum ClockId {
 
 #[allow(dead_code)]
 pub enum Tag<'a> {
+    GetBoardRevision,
     SetPower(PowerDevice, PowerState),
     SetClockRate(ClockId, u32, u32),
+    GetMaxClockRate(ClockId),
     GetPhysicalWH,
     SetPhysicalWH(u32, u32),
     SetVirtualWH(u32, u32),
@@ -374,8 +378,10 @@ impl Tag<'_> {
     #[inline]
     const fn info(&self) -> (RawTag, u32) {
         match self {
+            Tag::GetBoardRevision => (RawTag::GetBoardRevision, 4),
             Tag::SetPower(_, _) => (RawTag::SetPower, 8),
             Tag::SetClockRate(_, _, _) => (RawTag::SetClockRate, 12),
+            Tag::GetMaxClockRate(_) => (RawTag::GetMaxClockRate, 8),
             Tag::GetPhysicalWH => (RawTag::GetPhysicalWH, 8),
             Tag::SetPhysicalWH(_, _) => (RawTag::SetPhysicalWH, 8),
             Tag::SetVirtualWH(_, _) => (RawTag::SetVirtualWH, 8),
@@ -406,8 +412,10 @@ impl Tag<'_> {
         let result = slice._push(0)?;
 
         let index = match self {
+            Tag::GetBoardRevision => slice._push_dummy(1),
             Tag::SetPower(device, state) => slice._push_slice(&[*device as u32, state.bits()]),
             Tag::SetClockRate(x, y, z) => slice._push_slice(&[*x as u32, *y, *z]),
+            Tag::GetMaxClockRate(x) => slice._push_slice(&[*x as u32, 0]),
             Tag::SetPhysicalWH(x, y) => slice._push_slice(&[*x, *y]),
             Tag::SetVirtualWH(x, y) => slice._push_slice(&[*x, *y]),
             Tag::SetVirtualOffset(x, y) => slice._push_slice(&[*x, *y]),
@@ -486,4 +494,23 @@ pub fn notify_xhci_reset(pci_address: u32) -> Result<(), ()> {
 pub enum PixelOrder {
     BGR = 0,
     RGB = 1,
+}
+
+/// The board revision code from the firmware (`None` if the firmware did not answer it)
+pub fn board_revision() -> Option<u32> {
+    let mut request = Mbox::PROP.fixed::<8>();
+    let response_index = request.append(Tag::GetBoardRevision).ok()?;
+    let response = request.call().ok()?;
+    // The tag's request/response code: bit 31 is set when the firmware has answered
+    let code = response.response(response_index - 1);
+    (code & 0x8000_0000 != 0).then(|| response.response(response_index))
+}
+
+/// The highest rate the firmware may set the clock to (`None` if the firmware did not answer it)
+pub fn max_clock_rate(clock: ClockId) -> Option<u32> {
+    let mut request = Mbox::PROP.fixed::<9>();
+    let response_index = request.append(Tag::GetMaxClockRate(clock)).ok()?;
+    let response = request.call().ok()?;
+    let code = response.response(response_index - 1);
+    (code & 0x8000_0000 != 0).then(|| response.response(response_index + 1))
 }
